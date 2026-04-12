@@ -35,11 +35,12 @@ Use this skill when:
 **Workflow:**
 1. Build library from existing resumes
 2. Research company/role
-3. Create template (with user checkpoint)
-4. Optional: Branching experience discovery
-5. Match content with confidence scoring
-6. Generate MD + DOCX + PDF + Report
-7. User review → Optional library update
+3. **Skill gap assessment** — identify JD skills missing from library, collect confidence scores
+4. Create template (with user checkpoint)
+5. Optional: Branching experience discovery
+6. Match content with confidence scoring
+7. Generate MD + DOCX + PDF + Report
+8. User review → Optional library update
 
 ## Implementation
 
@@ -307,6 +308,134 @@ Wait for user confirmation before proceeding.
 
 **Output:** Validated success profile document
 
+### Phase 1.5: Skill Gap Assessment
+
+**Goal:** Identify skills present in the JD but absent from the user's resume library, then collect self-reported confidence scores to include undocumented skills in resume generation.
+
+**When to run:** Always — runs automatically after Phase 1 and before Phase 2.
+
+**Process:**
+
+**1.5.1 Extract JD Skills:**
+```
+From the parsed JD (Phase 1 output), extract:
+- Hard/technical skills (tools, languages, frameworks, platforms)
+- Soft skills and competencies (if explicitly listed as requirements)
+- Domain knowledge areas
+
+Deduplicate and normalize (e.g. "React.js" and "ReactJS" = same skill)
+```
+
+**1.5.2 Extract Library Skills:**
+```
+From the resume library (Phase 0 output), collect all skills:
+- Skills sections across all resumes
+- Skills inferred from bullet points and job titles
+
+Build a flat set of unique skills the user has documented.
+```
+
+**1.5.3 Identify Gaps:**
+```python
+# Pseudo-code
+jd_skills = extract_skills_from_jd(success_profile)
+library_skills = extract_skills_from_library(resume_library)
+
+gaps = [skill for skill in jd_skills if skill not in library_skills]
+```
+
+**1.5.4 Ask User About Each Gap:**
+
+For each missing skill, ask conversationally (group similar skills if possible to avoid fatigue):
+
+```
+"I compared the JD requirements against your resume library and found
+{N} skills that aren't documented yet:
+
+Let me ask you about each one quickly.
+
+[1/{N}] Do you have any exposure to **{skill_name}**?
+(Yes / No / A little)"
+```
+
+- If **No** → mark as gap, move to next skill
+- If **Yes** or **A little** → ask confidence score:
+
+```
+"How confident are you with **{skill_name}**?
+Rate from 0 to 100:
+  0   = heard of it, no hands-on
+  25  = used it once or twice
+  50  = used it on real work, not an expert
+  75  = comfortable, used regularly
+  100 = expert, could teach it"
+```
+
+**1.5.5 Build Skill Confidence Map:**
+
+```json
+{
+  "skill_gap_assessment": [
+    {
+      "skill": "Kubernetes",
+      "in_jd": true,
+      "in_library": false,
+      "user_has_exposure": true,
+      "confidence": 60,
+      "include_in_resume": true,
+      "placement": "skills_section"
+    },
+    {
+      "skill": "Terraform",
+      "in_jd": true,
+      "in_library": false,
+      "user_has_exposure": false,
+      "confidence": 0,
+      "include_in_resume": false,
+      "placement": null
+    }
+  ]
+}
+```
+
+**Inclusion Rules Based on Confidence:**
+
+| Confidence | Action |
+|---|---|
+| 0 | Exclude from resume. Note as gap. |
+| 1–30 | Exclude from resume. Mention in cover letter as "exposure to" if needed. |
+| 31–59 | Include in Skills section with qualification if possible (e.g. "familiar with") |
+| 60–79 | Include in Skills section. Prompt user for a bullet-worthy experience to back it up. |
+| 80–100 | Include confidently in Skills section. Treat same as library skill. |
+
+**Checkpoint:**
+```
+"Here's the skill gap summary:
+
+COVERED (in your library): {N} skills ✅
+NEW (you reported, confidence ≥ 60): {N} skills ✅ — will include
+LOW CONFIDENCE (1–59): {N} skills ⚠️ — including with qualification
+GAPS (no exposure): {N} skills ❌ — excluded
+
+Skills being added to this resume:
+- {skill}: {confidence}% confident
+- {skill}: {confidence}% confident
+...
+
+Skills excluded (gaps):
+- {skill}
+- {skill}
+...
+
+Proceed to template generation with these? Or any corrections?"
+```
+
+Wait for user confirmation before proceeding to Phase 2.
+
+**Output:** Skill confidence map — passed into Phase 2 (template) and Phase 3 (assembly) to influence skills section and bullet selection.
+
+---
+
 ### Phase 2: Template Generation
 
 **Goal:** Create resume structure optimized for this specific role
@@ -546,6 +675,7 @@ Let me know for each experience."
 - Approved template (from Phase 2)
 - Resume library + discovered experiences (from Phase 0 + 2.5)
 - Success profile (from Phase 1)
+- Skill confidence map (from Phase 1.5)
 
 **Process:**
 
